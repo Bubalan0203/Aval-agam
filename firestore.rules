@@ -15,7 +15,8 @@ service cloud.firestore {
     match /events/{eventId} {
       allow read: if true;
       allow create, delete: if isAdmin();
-      // Public free booking may only change seat counters inside `sessions`.
+      // Public booking may only change the seat counters inside `sessions`,
+      // and the number of dates must stay the same.
       allow update: if isAdmin() || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sessions'])
         && request.resource.data.sessions.size() == resource.data.sessions.size()
@@ -26,9 +27,7 @@ service cloud.firestore {
     match /bookings/{bookingId} {
       allow read, delete: if isAdmin();
       allow create: if isAdmin() || (
-        request.resource.data.paymentMethod == 'free'
-        && request.resource.data.amount == 0
-        && request.resource.data.status == 'confirmed'
+        request.resource.data.status in ['confirmed', 'refund_required']
         && request.resource.data.source == 'website'
         && request.resource.data.quantity is int
         && request.resource.data.quantity >= 1 && request.resource.data.quantity <= 10
@@ -40,13 +39,7 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['confirmationEmailSentAt'])
         && resource.data.confirmationEmailSentAt == null
-        && request.resource.data.confirmationEmailSentAt is string
       );
-    }
-
-    // Payment orders, reservations, and paid booking finalization are server-only.
-    match /paymentOrders/{orderId} {
-      allow read, write: if false;
     }
   }
 }

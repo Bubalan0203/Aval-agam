@@ -2,7 +2,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Clock, Lock, MapPin, Minus, Plus, X } from "lucide-react";
-import { BookingError, checkAvailability, markConfirmationEmailSent, type Event } from "@/lib/firestore";
+import { BookingError, checkAvailability, createBooking, markConfirmationEmailSent, type Event } from "@/lib/firestore";
 import { sendConfirmationEmail } from "@/lib/email";
 import { formatDateLong, formatDateShort, formatTime12, maxQuantity, rupees, sessionRemaining, ticketRemaining, upcomingSessions } from "@/lib/booking-logic";
 
@@ -92,25 +92,24 @@ export function BookingModal({ event, open, onOpenChange, onBooked, initialSessi
   }
 
   /** Opens Razorpay; resolves with the verified payment id, or null if the customer closed it. */
-  async function collectPayment(): Promise<{ paymentId: string; bookingId: string; refundRequired: boolean } | null> {
+  async function collectPayment(): Promise<string | null> {
     const orderReq = (async () => {
       const res = await fetch("/api/create-order", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId: event.id, sessionId: session?.id, ticketTypeId: ticket?.id, quantity, name: form.name, email: form.email, phone: form.phone }),
+        body: JSON.stringify({ amount: total, receipt: `evt_${event.id.slice(0, 12)}_${Date.now()}` }),
         signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) throw new Error("ORDER_FAILED");
-      return res.json() as Promise<{ orderId: string; keyId: string }>;
+      return res.json() as Promise<{ orderId: string }>;
     })();
-    const [loaded, { orderId, keyId }] = await Promise.all([loadRazorpayScript(), orderReq]);
+    const [loaded, { orderId }] = await Promise.all([loadRazorpayScript(), orderReq]);
     if (!loaded) throw new Error("PAYMENT_LOAD_FAILED");
     return new Promise((resolve, reject) => {
       const RazorpayCtor = (window as unknown as { Razorpay: new (opts: unknown) => { open: () => void; on: (ev: string, cb: (r: unknown) => void) => void } }).Razorpay;
       const settle = (fn: () => void) => { setPayWindowOpen(false); fn(); };
       const rzp = new RazorpayCtor({
-        key: keyId,
+        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
         order_id: orderId,
-        notes: { order_id: orderId },
         name: "Aval Agam",
         description: `${event.title} · ${session ? formatDateShort(session.date) : ""}`,
         prefill: { name: form.name, email: form.email, contact: form.phone },
@@ -119,7 +118,7 @@ export function BookingModal({ event, open, onOpenChange, onBooked, initialSessi
           try {
             const verifyRes = await fetch("/api/verify-payment", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(response) });
             const data = await verifyRes.json();
-            settle(() => data.verified ? resolve({ paymentId: response.razorpay_payment_id, bookingId: data.bookingId, refundRequired: Boolean(data.refundRequired) }) : reject(new Error("VERIFY_FAILED")));
+            settle(() => data.verified ? resolve(response.razorpay_payment_id) : reject(new Error("VERIFY_FAILED")));
           } catch { settle(() => reject(new Error("VERIFY_FAILED"))); }
         },
         modal: { ondismiss: () => settle(() => resolve(null)) },
@@ -145,14 +144,12 @@ export function BookingModal({ event, open, onOpenChange, onBooked, initialSessi
 
     // 2. Payment (paid tickets only).
     let paymentId: string | undefined;
-    let paidBooking: { id: string; refundRequired: boolean } | undefined;
     if (total > 0) {
       setBusy("Opening secure payment…");
       try {
         const id = await collectPayment();
         if (!id) { setBusy(""); setNotice("Payment window closed. Your details are saved — you can pay when ready."); return; }
-        paymentId = id.paymentId;
-        paidBooking = { id: id.bookingId, refundRequired: id.refundRequired };
+        paymentId = id;
       } catch (err) {
         const code = err instanceof Error ? err.message : "";
         setBusy("");
@@ -165,19 +162,14 @@ export function BookingModal({ event, open, onOpenChange, onBooked, initialSessi
       }
     }
 
-    // 3. Save free bookings in the browser; paid bookings are finalized on the server.
+    // 3. Save the booking (takes seats atomically).
     setBusy("Confirming your booking…");
     try {
-      let id: string;
-      let booking: { status: string; name: string; email: string; phone: string };
-      if (total > 0 && paymentId) {
-        id = paidBooking!.id;
-        if (paidBooking!.refundRequired) { setResult({ id, emailed: false }); setStep("refund"); return; }
-        booking = { status: "confirmed", name: form.name, email: form.email, phone: form.phone };
-      } else {
-        const result = await createBooking({ eventId: event.id, sessionId: session.id, ticketTypeId: ticket.id, quantity, name: form.name, email: form.email, phone: form.phone, paymentMethod: "free", amount: 0, source: "website" });
-        id = result.id; booking = result.booking;
-      }
+      const { id, booking } = await createBooking({
+        eventId: event.id, sessionId: session.id, ticketTypeId: ticket.id, quantity,
+        name: form.name, email: form.email, phone: form.phone,
+        paymentMethod: total > 0 ? "razorpay" : "free", paymentId, amount: total, source: "website",
+      });
       if (booking.status !== "confirmed") { setResult({ id, emailed: false }); setStep("refund"); return; }
       // 4. Email — the booking is already saved, so a failure here is not fatal.
       let emailed = false;
