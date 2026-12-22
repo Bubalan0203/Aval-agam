@@ -39,18 +39,24 @@ type Job = { key: string; file: File; target: "cover" | "gallery"; progress: num
 
 function uploadFile(file: File, folder: string, onProgress: (p: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const fd = new FormData();
-    fd.append("file", file); fd.append("folder", folder);
-    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
-    xhr.onload = () => {
-      try {
-        const data = JSON.parse(xhr.responseText);
-        if (xhr.status < 300 && data.url) resolve(data.url); else reject(new Error(data.error || "Upload failed"));
-      } catch { reject(new Error("Upload failed")); }
-    };
-    xhr.onerror = () => reject(new Error("Network error"));
-    xhr.open("POST", "/api/upload"); xhr.send(fd);
+    import("firebase/auth").then(async ({ getIdToken }) => {
+      const { auth } = await import("@/lib/firebase");
+      const user = auth.currentUser;
+      if (!user) throw new Error("Administrator sign-in required");
+      const xhr = new XMLHttpRequest();
+      const fd = new FormData();
+      fd.append("file", file); fd.append("folder", folder);
+      xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (xhr.status < 300 && data.url) resolve(data.url); else reject(new Error(data.error || "Upload failed"));
+        } catch { reject(new Error("Upload failed")); }
+      };
+      xhr.onerror = () => reject(new Error("Network error"));
+      xhr.open("POST", "/api/upload");
+      void getIdToken(user).then(token => { xhr.setRequestHeader("Authorization", `Bearer ${token}`); xhr.send(fd); }).catch(reject);
+    }).catch(reject);
   });
 }
 

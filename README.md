@@ -60,6 +60,7 @@ Set these values locally and in production:
 - `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
 - `NEXT_PUBLIC_FIREBASE_APP_ID`
 - `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (server-only Firebase service account JSON; required for secure order creation, payment finalization and protected uploads)
 
 ### 3. Firestore security rules
 
@@ -69,7 +70,9 @@ The current app writes bookings from the browser, so Firestore rules need to all
 - public creation of `bookings`
 - authenticated admin management of events
 
-Use this as a starting point:
+The production rules are maintained in `firestore.rules`. Do not deploy the older permissive example below: it allows public writes to event inventory and booking records. For current payment security, browser clients must not be allowed to create paid booking records; paid orders and their final bookings are created by the server only.
+
+Historical example (insecure; do not deploy):
 
 ```rust
 rules_version = '2';
