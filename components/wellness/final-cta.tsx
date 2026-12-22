@@ -73,7 +73,7 @@ export function FinalCTA() {
             }}
             className="hover:border-[#FBF4E8] transition-all"
           >
-            BEGIN WITH THE WORKSHOP →
+            BEGIN WITH THE ₹699 WORKSHOP →
           </button>
           <a
             href={WHATSAPP}

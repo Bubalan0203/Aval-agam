@@ -7,7 +7,7 @@ export function AnnouncementBar() {
         A soulspace for women, families & mindful workplaces in Coimbatore.{' '}
         <span style={{ color: '#EEE2D5' }}>—</span>{' '}
         <a href="#all-events" onClick={(e) => { e.preventDefault(); document.getElementById('all-events')?.scrollIntoView({ behavior: 'smooth' }); }} style={{ color: '#C8734F', textDecoration: 'none', fontWeight: 600 }}>
-          Begin with the Mindful Reset Workshop →
+          Begin with the ₹699 Mindful Reset Workshop →
         </a>
       </p>
     </div>
