@@ -82,7 +82,7 @@ export function HeroSection() {
               }}
               className="hover:opacity-90 transition-opacity"
             >
-              BEGIN WITH THE ₹699 MINDFUL RESET WORKSHOP →
+              BEGIN WITH THE MINDFUL RESET WORKSHOP →
             </button>
             <button
               onClick={() => scrollTo("offer")}
